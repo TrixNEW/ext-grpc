@@ -18,16 +18,12 @@
 
 #include "completion_queue.h"
 
-/* One per thread: every thread runs RINIT and would otherwise replace a shared
- * queue under calls other threads are still waiting on, and a shared queue only
- * allows 6 threads to wait on it at once. */
-TSRM_TLS grpc_completion_queue *completion_queue;
-
 void grpc_php_init_completion_queue(TSRMLS_D) {
   completion_queue = grpc_completion_queue_create_for_pluck(NULL);
 }
 
-void grpc_php_shutdown_completion_queue(TSRMLS_D) {
-  grpc_completion_queue_shutdown(completion_queue);
-  grpc_completion_queue_destroy(completion_queue);
+void grpc_php_shutdown_completion_queue(grpc_completion_queue **queue) {
+  grpc_completion_queue_shutdown(*queue);
+  grpc_completion_queue_destroy(*queue);
+  *queue = NULL;
 }

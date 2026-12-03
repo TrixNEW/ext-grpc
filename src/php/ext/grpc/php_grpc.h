@@ -73,7 +73,7 @@ PHP_RINIT_FUNCTION(grpc);
   and END macros here:
 */
 ZEND_BEGIN_MODULE_GLOBALS(grpc)
-  zend_bool initialized;
+  grpc_completion_queue *queue;
   zend_bool enable_fork_support;
   char *poll_strategy;
   char *grpc_verbosity;

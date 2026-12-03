@@ -25,7 +25,9 @@ Linux, PHP 8.3.25 ZTS with pmmpthread 6.2.0, against a local Go gRPC server answ
 | one batch, 8 threads | 15 crashed | 0 |
 | two batches, 8 threads | 15 crashed | 0 |
 
-Only Linux was tested. Windows uses the same `TSRM_TLS` macro but wasn't built.
+Workers release their completion queue and gRPC core reference when their PHP thread exits.
+On Linux, run `php tests/worker-shutdown.php` with gRPC and pmmpthread enabled
+in the PHP ini file. Windows builds have not been tested.
 
 ## Build
 

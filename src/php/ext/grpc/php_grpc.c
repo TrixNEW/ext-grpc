@@ -33,6 +33,7 @@
 #include <grpc/support/alloc.h>
 #include <grpc/support/log.h>
 #include <grpc/support/string_util.h>
+#include <grpc/support/sync.h>
 #include <grpc/support/time.h>
 #include <ext/spl/spl_exceptions.h>
 #include <zend_exceptions.h>
@@ -43,6 +44,7 @@
 
 ZEND_DECLARE_MODULE_GLOBALS(grpc)
 static PHP_GINIT_FUNCTION(grpc);
+static PHP_GSHUTDOWN_FUNCTION(grpc);
 HashTable grpc_persistent_list;
 HashTable grpc_target_upper_bound_map;
 /* {{{ grpc_functions[]
@@ -70,7 +72,7 @@ zend_module_entry grpc_module_entry = {
   PHP_GRPC_VERSION,
   PHP_MODULE_GLOBALS(grpc),
   PHP_GINIT(grpc),
-  NULL,
+  PHP_GSHUTDOWN(grpc),
   NULL,
   STANDARD_MODULE_PROPERTIES_EX};
 /* }}} */
@@ -188,7 +190,7 @@ void postfork_child() {
   php_grpc_clean_persistent_list(TSRMLS_C);
 
   // clear completion queue
-  grpc_php_shutdown_completion_queue(TSRMLS_C);
+  grpc_php_shutdown_completion_queue(&completion_queue);
 
   // clean-up grpc_core
   grpc_shutdown();
@@ -207,7 +209,9 @@ void postfork_parent() {
   release_persistent_locks();
 }
 
-void register_fork_handlers() {
+static gpr_once fork_handlers_once = GPR_ONCE_INIT;
+
+static void register_fork_handlers(void) {
   if (getenv("GRPC_ENABLE_FORK_SUPPORT")) {
 #ifdef GRPC_POSIX_FORK_ALLOW_PTHREAD_ATFORK
     pthread_atfork(&prefork, &postfork_parent, &postfork_child);
@@ -252,6 +256,7 @@ void apply_ini_settings(TSRMLS_D) {
  */
 PHP_MINIT_FUNCTION(grpc) {
   REGISTER_INI_ENTRIES();
+  apply_ini_settings(TSRMLS_C);
 
   /* Register call error constants */
   /** everything went ok */
@@ -535,15 +540,14 @@ PHP_MSHUTDOWN_FUNCTION(grpc) {
   UNREGISTER_INI_ENTRIES();
   // WARNING: This function IS being called by PHP when the extension
   // is unloaded but the logs were somehow suppressed.
-  if (GRPC_G(initialized)) {
+  if (completion_queue != NULL) {
     zend_hash_clean(&grpc_persistent_list);
     zend_hash_destroy(&grpc_persistent_list);
     zend_hash_clean(&grpc_target_upper_bound_map);
     zend_hash_destroy(&grpc_target_upper_bound_map);
     grpc_shutdown_timeval(TSRMLS_C);
-    grpc_php_shutdown_completion_queue(TSRMLS_C);
+    grpc_php_shutdown_completion_queue(&completion_queue);
     grpc_shutdown();
-    GRPC_G(initialized) = 0;
   }
   return SUCCESS;
 }
@@ -563,12 +567,10 @@ PHP_MINFO_FUNCTION(grpc) {
 /* {{{ PHP_RINIT_FUNCTION
  */
 PHP_RINIT_FUNCTION(grpc) {
-  if (!GRPC_G(initialized)) {
-    apply_ini_settings(TSRMLS_C);
+  if (completion_queue == NULL) {
     grpc_init();
-    register_fork_handlers();
+    gpr_once_init(&fork_handlers_once, register_fork_handlers);
     grpc_php_init_completion_queue(TSRMLS_C);
-    GRPC_G(initialized) = 1;
   }
   return SUCCESS;
 }
@@ -577,13 +579,22 @@ PHP_RINIT_FUNCTION(grpc) {
 /* {{{ PHP_GINIT_FUNCTION
  */
 static PHP_GINIT_FUNCTION(grpc) {
-  grpc_globals->initialized = 0;
+  grpc_globals->queue = NULL;
   grpc_globals->enable_fork_support = 0;
   grpc_globals->poll_strategy = NULL;
   grpc_globals->grpc_verbosity = NULL;
   grpc_globals->grpc_trace = NULL;
 }
 /* }}} */
+
+static PHP_GSHUTDOWN_FUNCTION(grpc) {
+  /* Worker objects have been destroyed. Each worker must release the core
+   * reference it took in RINIT before the module can be unloaded. */
+  if (grpc_globals->queue != NULL) {
+    grpc_php_shutdown_completion_queue(&grpc_globals->queue);
+    grpc_shutdown();
+  }
+}
 
 /* The previous line is meant for vim and emacs, so it can correctly fold and
    unfold functions in source code. See the corresponding marks just before

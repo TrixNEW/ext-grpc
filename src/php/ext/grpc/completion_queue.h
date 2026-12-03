@@ -19,21 +19,15 @@
 #ifndef GRPC_PHP_GRPC_COMPLETION_QUEUE_H_
 #define GRPC_PHP_GRPC_COMPLETION_QUEUE_H_
 
-#include <php.h>
-
-#include <grpc/grpc.h>
-
-#if PHP_MAJOR_VERSION >= 8
-#define TSRMLS_D
-#endif
+#include "php_grpc.h"
 
 /* The completion queue of the calling thread */
-extern TSRM_TLS grpc_completion_queue *completion_queue;
+#define completion_queue GRPC_G(queue)
 
 /* Initializes the completion queue */
 void grpc_php_init_completion_queue(TSRMLS_D);
 
 /* Shut down the completion queue */
-void grpc_php_shutdown_completion_queue(TSRMLS_D);
+void grpc_php_shutdown_completion_queue(grpc_completion_queue **queue);
 
 #endif /* GRPC_PHP_GRPC_COMPLETION_QUEUE_H_ */
